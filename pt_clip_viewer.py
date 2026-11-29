@@ -113,7 +113,6 @@ import re
 import sys
 import tkinter as tk
 import configparser
-from time import perf_counter
 from tkinter import filedialog, ttk, messagebox
 from pathlib import Path
 from edl_parser import parse_edl, parse_export, MAX_EDL_BYTES
@@ -150,7 +149,7 @@ except ImportError:
 
 # ── 版本 ─────────────────────────────────────────────────────────────────────
 APP_NAME    = "PT Clip Viewer"
-APP_VERSION = "v3.9.18"
+APP_VERSION = "v3.9.19"
 
 # ── 核心字体修复（完美适配界面像素对齐，防止笔画粗细不均） ───────────────────────
 # 经测试，使用 "Microsoft YaHei UI" 替代 "Microsoft YaHei"，能完美解决 Windows 界面渲染时笔画变粗变形的问题
@@ -420,8 +419,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         self.selected_set = set()
         self._edit_mode   = False
         self._drawer_extent = 0
-        self._drawer_after = None
-        self._drawer_geometry = None
+        self._drawer_layout_active = False
         self._drawer_hidden_width = 0
 
         # 加载持久化配置
@@ -446,7 +444,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         self._icon_settings_title = tk.PhotoImage(file=str(ASSETS / "settings.png"))
 
         self._build_ui()
-        self._toggle_edit_mode(animate=False)      # 首次显示时直接展开
+        self._toggle_edit_mode()      # 默认打开编辑模式
         saved_bounds = None
         if remember_window and self._cfg.has_section("window"):
             try:
@@ -483,7 +481,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         if event is not None and event.widget != self:
             return
         if (self.state() == "normal" and self.winfo_ismapped() and self.winfo_width() > 1
-                and self._drawer_geometry is None):
+                and not self._drawer_layout_active):
             width, height, x, y = current_bounds(self)
             # Startup opens the editor. Save the equivalent expanded width,
             # so quitting while folded does not reopen a cramped editor.
@@ -493,9 +491,6 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         if self._closing:
             return
         self._closing = True
-        if self._drawer_after is not None:
-            self.after_cancel(self._drawer_after)
-            self._drawer_after = None
         if self._startup_open_after is not None:
             self.after_cancel(self._startup_open_after)
             self._startup_open_after = None
@@ -654,8 +649,8 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         self.preview.pack(fill="x")
         self._preview_scroll = ScrollRegion(self.preview)
 
-        # Clip the full-width contents while the window's right edge folds
-        # inward. The clip table keeps its width, as in the original 3.9.6 UI.
+        # Keep the editor widgets intact across the original-style pack/forget
+        # switch. The clip table keeps its width when the window folds.
         self._drawer_host = tk.Frame(self._body, bg=BG, width=1)
         self._drawer_host.pack_propagate(False)
         self._drawer = tk.Frame(self._drawer_host, bg=BG2, width=360)
@@ -1570,64 +1565,39 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         if not self._drawer_host.winfo_manager():
             self._drawer_host.pack(side="right", fill="y", before=self._content)
 
-    def _toggle_edit_mode(self, animate=True):
-        self._edit_mode = not self._edit_mode
-        if self._edit_mode:
-            self.edit_mode_btn.config(bg=AMBER, fg=BG, text="✕  关闭编辑")
-        else:
-            self.edit_mode_btn.config(bg=BG4, fg=TEXT2, text="编辑模式")
-        if self._drawer_after is not None:
-            self.after_cancel(self._drawer_after)
-            self._drawer_after = None
-        target = 370 if self._edit_mode else 0
+    def _toggle_edit_mode(self):
+        if self._closing:
+            return
+        opening = not self._edit_mode
         resize = None
         if self.winfo_ismapped() and self.state() == "normal":
-            # Flush the previous WM resize before reversing; winfo_width can
-            # otherwise lag behind the geometry request by one frame.
             self.update_idletasks()
             width, height, x, y = current_bounds(self)
             expanded = width + self._drawer_hidden_width
-            if self._edit_mode:
+            if opening:
                 fitted = choose_bounds((expanded, height, x, y), workareas(self))
                 expanded, x = fitted[0], fitted[2]
-            goal = expanded if self._edit_mode else max(self.minsize()[0], expanded - 370)
-            resize = (width, goal, expanded, height, x, y)
-        self._drawer_geometry = resize
+            goal = expanded if opening else max(self.minsize()[0], expanded - 370)
+            resize = (goal, expanded, height, x, y)
 
-        def render(width, progress):
-            self._set_drawer_extent(width)
-            if resize is not None:
-                initial, goal, expanded, height, x, y = resize
-                window_width = round(initial + (goal - initial) * progress)
-                self._drawer_hidden_width = expanded - window_width
-                self.geometry(geometry_string((window_width, height, x, y)))
-
-        def finish():
-            # Apply the final WM size before recording persistent bounds.
-            self.update_idletasks()
-            self._drawer_geometry = None
-            self._remember_normal_bounds()
-
-        if not animate:
-            render(target, 1)
-            finish()
-            return
-        start = self._drawer_extent
-        started = perf_counter()
-
-        def step():
-            self._drawer_after = None
-            if self._closing:
-                return
-            progress = min(1.0, (perf_counter() - started) / 0.24)
-            eased = 1 - (1 - progress) ** 3
-            render(round(start + (target - start) * eased), eased)
-            if progress < 1:
-                self._drawer_after = self.after(16, step)
+        # Match the original pack/forget behavior: update layout and the WM
+        # size together once, instead of repeatedly repainting the whole window.
+        self._drawer_layout_active = True
+        try:
+            self._edit_mode = opening
+            self._set_drawer_extent(370 if opening else 0)
+            if opening:
+                self.edit_mode_btn.config(bg=AMBER, fg=BG, text="✕  关闭编辑")
             else:
-                finish()
-
-        step()
+                self.edit_mode_btn.config(bg=BG4, fg=TEXT2, text="编辑模式")
+            if resize is not None:
+                goal, expanded, height, x, y = resize
+                self._drawer_hidden_width = expanded - goal
+                self.geometry(geometry_string((goal, height, x, y)))
+            self.update_idletasks()
+        finally:
+            self._drawer_layout_active = False
+        self._remember_normal_bounds()
 
 
 # ── 入口 ─────────────────────────────────────────────────────────────────────
