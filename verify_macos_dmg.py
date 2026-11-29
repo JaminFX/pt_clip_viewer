@@ -29,8 +29,15 @@ def main():
             if report.read_text(encoding="utf-8").strip() != "OK":
                 raise RuntimeError("Application smoke check failed")
             if len(sys.argv) > 2:
-                subprocess.run(["/usr/bin/arch", f"-{arch}", str(app / "Contents/MacOS/PT Clip Viewer"),
-                                "--ui-preview", str(Path(sys.argv[2]).resolve())], check=True, timeout=90)
+                preview = Path(sys.argv[2]).resolve()
+                try:
+                    subprocess.run(["/usr/bin/arch", f"-{arch}", str(app / "Contents/MacOS/PT Clip Viewer"),
+                                    "--ui-preview", str(preview)], check=True, timeout=90)
+                except subprocess.CalledProcessError:
+                    error = preview / "validation-error.txt"
+                    if error.is_file():
+                        print(error.read_text(encoding="utf-8"), flush=True)
+                    raise
             print(f"PASS: same Universal 2 DMG runs natively on {arch}")
         finally:
             subprocess.run(["/usr/bin/hdiutil", "detach", str(mount)], check=True, timeout=60)

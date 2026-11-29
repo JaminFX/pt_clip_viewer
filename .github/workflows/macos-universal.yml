@@ -96,7 +96,7 @@ jobs:
         if: always()
         with:
           name: UI-preview-${{ matrix.runner }}
-          path: ui-preview/*.png
+          path: ui-preview/*
           if-no-files-found: warn
           retention-days: 14
 
