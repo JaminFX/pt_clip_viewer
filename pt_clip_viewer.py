@@ -150,7 +150,7 @@ except ImportError:
 
 # ── 版本 ─────────────────────────────────────────────────────────────────────
 APP_NAME    = "PT Clip Viewer"
-APP_VERSION = "v3.9.17"
+APP_VERSION = "v3.9.18"
 
 # ── 核心字体修复（完美适配界面像素对齐，防止笔画粗细不均） ───────────────────────
 # 经测试，使用 "Microsoft YaHei UI" 替代 "Microsoft YaHei"，能完美解决 Windows 界面渲染时笔画变粗变形的问题
@@ -421,6 +421,8 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         self._edit_mode   = False
         self._drawer_extent = 0
         self._drawer_after = None
+        self._drawer_geometry = None
+        self._drawer_hidden_width = 0
 
         # 加载持久化配置
         self._cfg = load_config()
@@ -480,8 +482,12 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
     def _remember_normal_bounds(self, event=None):
         if event is not None and event.widget != self:
             return
-        if self.state() == "normal" and self.winfo_ismapped() and self.winfo_width() > 1:
-            self._last_window_bounds = current_bounds(self)
+        if (self.state() == "normal" and self.winfo_ismapped() and self.winfo_width() > 1
+                and self._drawer_geometry is None):
+            width, height, x, y = current_bounds(self)
+            # Startup opens the editor. Save the equivalent expanded width,
+            # so quitting while folded does not reopen a cramped editor.
+            self._last_window_bounds = (width + self._drawer_hidden_width, height, x, y)
 
     def destroy(self):
         if self._closing:
@@ -648,8 +654,8 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         self.preview.pack(fill="x")
         self._preview_scroll = ScrollRegion(self.preview)
 
-        # Keep the clipping frame in place while the drawer slides to the
-        # left to close, and to the right to open. Its children keep full width.
+        # Clip the full-width contents while the window's right edge folds
+        # inward. The clip table keeps its width, as in the original 3.9.6 UI.
         self._drawer_host = tk.Frame(self._body, bg=BG, width=1)
         self._drawer_host.pack_propagate(False)
         self._drawer = tk.Frame(self._drawer_host, bg=BG2, width=360)
@@ -1556,13 +1562,11 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
 
     def _set_drawer_extent(self, width):
         self._drawer_extent = width
-        self._drawer.place_configure(x=width - 360)
+        self._drawer.place_configure(x=10)
         if width <= 0:
             self._drawer_host.pack_forget()
             return
-        # A shrinking right-packed host moves its left edge rightward, which
-        # reverses the desired motion. Hold it still until the drawer closes.
-        self._drawer_host.config(width=370)
+        self._drawer_host.config(width=width)
         if not self._drawer_host.winfo_manager():
             self._drawer_host.pack(side="right", fill="y", before=self._content)
 
@@ -1576,8 +1580,37 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
             self.after_cancel(self._drawer_after)
             self._drawer_after = None
         target = 370 if self._edit_mode else 0
+        resize = None
+        if self.winfo_ismapped() and self.state() == "normal":
+            # Flush the previous WM resize before reversing; winfo_width can
+            # otherwise lag behind the geometry request by one frame.
+            self.update_idletasks()
+            width, height, x, y = current_bounds(self)
+            expanded = width + self._drawer_hidden_width
+            if self._edit_mode:
+                fitted = choose_bounds((expanded, height, x, y), workareas(self))
+                expanded, x = fitted[0], fitted[2]
+            goal = expanded if self._edit_mode else max(self.minsize()[0], expanded - 370)
+            resize = (width, goal, expanded, height, x, y)
+        self._drawer_geometry = resize
+
+        def render(width, progress):
+            self._set_drawer_extent(width)
+            if resize is not None:
+                initial, goal, expanded, height, x, y = resize
+                window_width = round(initial + (goal - initial) * progress)
+                self._drawer_hidden_width = expanded - window_width
+                self.geometry(geometry_string((window_width, height, x, y)))
+
+        def finish():
+            # Apply the final WM size before recording persistent bounds.
+            self.update_idletasks()
+            self._drawer_geometry = None
+            self._remember_normal_bounds()
+
         if not animate:
-            self._set_drawer_extent(target)
+            render(target, 1)
+            finish()
             return
         start = self._drawer_extent
         started = perf_counter()
@@ -1588,9 +1621,11 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
                 return
             progress = min(1.0, (perf_counter() - started) / 0.24)
             eased = 1 - (1 - progress) ** 3
-            self._set_drawer_extent(round(start + (target - start) * eased))
+            render(round(start + (target - start) * eased), eased)
             if progress < 1:
                 self._drawer_after = self.after(16, step)
+            else:
+                finish()
 
         step()
 
