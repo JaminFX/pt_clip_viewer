@@ -113,6 +113,7 @@ import re
 import sys
 import tkinter as tk
 import configparser
+from time import perf_counter
 from tkinter import filedialog, ttk, messagebox
 from pathlib import Path
 from edl_parser import parse_edl, parse_export, MAX_EDL_BYTES
@@ -149,7 +150,7 @@ except ImportError:
 
 # ── 版本 ─────────────────────────────────────────────────────────────────────
 APP_NAME    = "PT Clip Viewer"
-APP_VERSION = "v3.9.15"
+APP_VERSION = "v3.9.16"
 
 # ── 核心字体修复（完美适配界面像素对齐，防止笔画粗细不均） ───────────────────────
 # 经测试，使用 "Microsoft YaHei UI" 替代 "Microsoft YaHei"，能完美解决 Windows 界面渲染时笔画变粗变形的问题
@@ -418,6 +419,8 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         self.view_idx     = None
         self.selected_set = set()
         self._edit_mode   = False
+        self._drawer_extent = 0
+        self._drawer_after = None
 
         # 加载持久化配置
         self._cfg = load_config()
@@ -441,7 +444,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         self._icon_settings_title = tk.PhotoImage(file=str(ASSETS / "settings.png"))
 
         self._build_ui()
-        self._toggle_edit_mode()      # 默认打开编辑模式
+        self._toggle_edit_mode(animate=False)      # 首次显示时直接展开
         saved_bounds = None
         if remember_window and self._cfg.has_section("window"):
             try:
@@ -484,6 +487,9 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         if self._closing:
             return
         self._closing = True
+        if self._drawer_after is not None:
+            self.after_cancel(self._drawer_after)
+            self._drawer_after = None
         if self._startup_open_after is not None:
             self.after_cancel(self._startup_open_after)
             self._startup_open_after = None
@@ -568,6 +574,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         # ── 右侧：片段表格 ──
         right = tk.Frame(body, bg=BG)
         right.pack(side="left", fill="both", expand=True)
+        self._content = right
 
         ctrl = tk.Frame(right, bg=BG)
         ctrl.pack(fill="x", pady=(0, 8))
@@ -641,8 +648,13 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         self.preview.pack(fill="x")
         self._preview_scroll = ScrollRegion(self.preview)
 
-        self._drawer = tk.Frame(self._body, bg=BG2, width=360)
+        # Slide a fixed-width drawer inside a clipping frame. Keeping its
+        # children at their full width prevents text/button reflow per frame.
+        self._drawer_host = tk.Frame(self._body, bg=BG, width=1)
+        self._drawer_host.pack_propagate(False)
+        self._drawer = tk.Frame(self._drawer_host, bg=BG2, width=360)
         self._drawer.pack_propagate(False)
+        self._drawer.place(x=10, y=0, width=360, relheight=1)
         self._build_edit_drawer()
 
         self.status_lbl = tk.Label(self, text="请打开或拖入 Pro Tools 导出的文本文件", bg=BG2, fg=TEXT2, font=FONT_UI_SM, anchor="w")
@@ -1542,14 +1554,42 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
                 self._slot_redo(w["data"], w["listbox"])
                 return
 
-    def _toggle_edit_mode(self):
+    def _set_drawer_extent(self, width):
+        self._drawer_extent = width
+        if width <= 0:
+            self._drawer_host.pack_forget()
+            return
+        self._drawer_host.config(width=width)
+        if not self._drawer_host.winfo_manager():
+            self._drawer_host.pack(side="right", fill="y", before=self._content)
+
+    def _toggle_edit_mode(self, animate=True):
         self._edit_mode = not self._edit_mode
         if self._edit_mode:
-            self._drawer.pack(side="right", fill="y", padx=(10, 0))
             self.edit_mode_btn.config(bg=AMBER, fg=BG, text="✕  关闭编辑")
         else:
-            self._drawer.pack_forget()
             self.edit_mode_btn.config(bg=BG4, fg=TEXT2, text="编辑模式")
+        if self._drawer_after is not None:
+            self.after_cancel(self._drawer_after)
+            self._drawer_after = None
+        target = 370 if self._edit_mode else 0
+        if not animate:
+            self._set_drawer_extent(target)
+            return
+        start = self._drawer_extent
+        started = perf_counter()
+
+        def step():
+            self._drawer_after = None
+            if self._closing:
+                return
+            progress = min(1.0, (perf_counter() - started) / 0.24)
+            eased = 1 - (1 - progress) ** 3
+            self._set_drawer_extent(round(start + (target - start) * eased))
+            if progress < 1:
+                self._drawer_after = self.after(16, step)
+
+        step()
 
 
 # ── 入口 ─────────────────────────────────────────────────────────────────────

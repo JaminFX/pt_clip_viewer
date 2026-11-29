@@ -1,4 +1,4 @@
-# PT Clip Viewer 3.9.15
+# PT Clip Viewer 3.9.16
 
 Pro Tools 导出文本中的片段时间码查看、合并与复制工具。应用 LOGO 保持原始亮蓝版本。
 
@@ -11,6 +11,8 @@ Pro Tools 导出文本中的片段时间码查看、合并与复制工具。应�
 - 审核结论与残余风险：见 [安全审核报告](安全审核/安全审核报告.html)。
 
 ## 新增功能
+
+- 编辑抽屉恢复滑动展开与收起动画，快速切换可平滑反向。
 
 - 紫色“复制插件信息”按钮：复制“工程使用插件：”及插件名，按导出列表保留顺序和重复名称；未检测到时提示检查导出插件信息选项。
 - 设置中的“未命名分组的复制方式”：可自定义默认名称，或选择留空；无内容的分组跳过；有标题的分组连续排列，仅无标题的分组用空行隔开。
@@ -34,6 +36,7 @@ python verify_release.py
 python verify_universal.py
 python verify_security.py
 python verify_plugins.py
+python verify_drawer.py
 python verify_scrolling.py
 python verify_duplicates.py
 python verify_preferences.py
