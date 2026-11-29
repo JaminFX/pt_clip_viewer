@@ -1,4 +1,4 @@
-# PT Clip Viewer 3.9.16
+# PT Clip Viewer 3.9.17
 
 Pro Tools 导出文本中的片段时间码查看、合并与复制工具。应用 LOGO 保持原始亮蓝版本。
 

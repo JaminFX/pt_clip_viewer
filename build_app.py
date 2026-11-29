@@ -7,7 +7,7 @@ from pathlib import Path
 from macos_universal import architectures, audit_bundle, require_universal
 
 ROOT = Path(__file__).resolve().parent
-VERSION = "3.9.16"
+VERSION = "3.9.17"
 
 
 def run(*args):

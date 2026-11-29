@@ -150,7 +150,7 @@ except ImportError:
 
 # ── 版本 ─────────────────────────────────────────────────────────────────────
 APP_NAME    = "PT Clip Viewer"
-APP_VERSION = "v3.9.16"
+APP_VERSION = "v3.9.17"
 
 # ── 核心字体修复（完美适配界面像素对齐，防止笔画粗细不均） ───────────────────────
 # 经测试，使用 "Microsoft YaHei UI" 替代 "Microsoft YaHei"，能完美解决 Windows 界面渲染时笔画变粗变形的问题
@@ -648,8 +648,8 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         self.preview.pack(fill="x")
         self._preview_scroll = ScrollRegion(self.preview)
 
-        # Slide a fixed-width drawer inside a clipping frame. Keeping its
-        # children at their full width prevents text/button reflow per frame.
+        # Keep the clipping frame in place while the drawer slides to the
+        # left to close, and to the right to open. Its children keep full width.
         self._drawer_host = tk.Frame(self._body, bg=BG, width=1)
         self._drawer_host.pack_propagate(False)
         self._drawer = tk.Frame(self._drawer_host, bg=BG2, width=360)
@@ -1556,10 +1556,13 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
 
     def _set_drawer_extent(self, width):
         self._drawer_extent = width
+        self._drawer.place_configure(x=width - 360)
         if width <= 0:
             self._drawer_host.pack_forget()
             return
-        self._drawer_host.config(width=width)
+        # A shrinking right-packed host moves its left edge rightward, which
+        # reverses the desired motion. Hold it still until the drawer closes.
+        self._drawer_host.config(width=370)
         if not self._drawer_host.winfo_manager():
             self._drawer_host.pack(side="right", fill="y", before=self._content)
 

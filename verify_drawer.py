@@ -67,11 +67,17 @@ def run_drawer_checks(app):
             raise RuntimeError("Open drawer layout is incorrect")
         # Reverse a running animation, then rapidly click again. Exactly one
         # timer should remain, and the latest button state must win.
+        open_x = app._drawer.winfo_rootx()
+        host_x = app._drawer_host.winfo_rootx()
         app.edit_mode_btn.invoke()
         wait_ms(app, 65)
         middle = app._drawer_extent
         if not 0 < middle < 370:
             raise RuntimeError("Drawer did not reach a reversible intermediate position")
+        if app._drawer.winfo_rootx() >= open_x - 10:
+            raise RuntimeError("Closing must move the drawer right-to-left")
+        if app._drawer_host.winfo_rootx() != host_x:
+            raise RuntimeError("Closing moved the clipping frame instead of sliding the drawer left")
         app.edit_mode_btn.invoke()
         if abs(app._drawer_extent - middle) > 5:
             raise RuntimeError("Reversal jumped to an endpoint")
@@ -80,6 +86,8 @@ def run_drawer_checks(app):
         wait_animation(app)
         if not app._edit_mode or app._drawer_extent != 370:
             raise RuntimeError("Rapid clicks left an incorrect final drawer state")
+        if app._drawer.winfo_rootx() != open_x:
+            raise RuntimeError("Opening did not slide the drawer back to its original position")
         if slot["label"].get() != "动画状态保留" or slot["clips"] != ["00:00:01:00-00:00:02:00"]:
             raise RuntimeError("Animation changed group names or timecodes")
         if tuple(app._drawer.winfo_children()) != children:
