@@ -21,7 +21,7 @@ def button_content(text):
                          ("删除", "trash-2"), ("清空", "trash-2"),
                          ("保存", "save"), ("全不选", "square-dashed"),
                          ("全选", "list-checks"), ("添加", "plus"),
-                         ("合并", "layers-2"), ("复制", "copy")):
+                         ("叠加", "layers-2"), ("合并", "layers-2"), ("复制", "copy")):
         if needle in cleaned:
             return cleaned, icon
     if text.strip() == "✕":

@@ -2,7 +2,7 @@ PT Clip Viewer — Mac 安装与日常使用
 =================================
 
 一、先安装到“应用程序”
-1. 打开 PT_Clip_Viewer_3.9.19_macOS_Universal2.dmg。
+1. 打开 PT_Clip_Viewer_3.9.20_macOS_Universal2.dmg。
 2. 将 PT Clip Viewer.app 拖到 Applications（应用程序）文件夹。
 3. 更新旧版时，先退出正在运行的 PT Clip Viewer，再选择替换。
 4. 在访达左侧打开“应用程序”，从这里打开 PT Clip Viewer。
@@ -40,7 +40,9 @@ Mac 没有 Windows 的“开始菜单”。旧版系统可打开“启动台（L
 如果刚安装后还搜不到，先从访达“应用程序”打开一次，再稍候重试。
 
 五、基本使用
-- 打开或拖入 Pro Tools 导出的 .txt 文本。
+- 打开或拖入单个 Pro Tools .txt 会替换文件；默认清空编辑分组数据，保留分组名，可在设置中关闭。
+- 绿色“叠加导入”可一次多选文件；拖入多个文件也会叠加，保留编辑数据并自动排除同轨道的重复时间段。
+- Command+Shift+O：叠加导入。重复导入不会累积相同片段。
 - 左侧选择轨道，中间查看片段时间码。
 - 复制当前轨道，或把轨道添加到右侧分组，再复制勾选分组。
 - Command+O：打开文件；Command+Z：撤销；Command+Shift+Z：回撤。

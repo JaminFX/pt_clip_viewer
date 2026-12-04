@@ -1,4 +1,4 @@
-# PT Clip Viewer 3.9.19
+# PT Clip Viewer 3.9.20
 
 Pro Tools 导出文本中的片段时间码查看、合并与复制工具。应用 LOGO 保持原始亮蓝版本。
 
@@ -11,6 +11,10 @@ Pro Tools 导出文本中的片段时间码查看、合并与复制工具。应�
 - 审核结论与残余风险：见 [安全审核报告](安全审核/安全审核报告.html)。
 
 ## 新增功能
+
+- 打开新文件默认清空编辑分组中的时间码和撤销记录，保留分组名称；可在设置中关闭。取消或导入失败时保留原内容。
+- 绿色“叠加导入”支持多选文件，并始终保留编辑数据。同名轨道合并，同一轨道相同起止时间只保留一次，其他重叠范围和不同轨道保留。
+- 单文件拖入替换打开，多文件拖入叠加导入；Command/Control+Shift+O 可叠加导入。
 
 - 编辑抽屉按旧版的单次布局方式收放，窗口随之收窄或恢复，减少连续缩放导致的反复重绘。
 
@@ -37,6 +41,7 @@ python verify_universal.py
 python verify_security.py
 python verify_plugins.py
 python verify_drawer.py
+python verify_imports.py
 python verify_scrolling.py
 python verify_duplicates.py
 python verify_preferences.py

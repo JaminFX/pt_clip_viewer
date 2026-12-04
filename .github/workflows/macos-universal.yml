@@ -49,6 +49,7 @@ jobs:
           .venv-macos/bin/python verify_preferences.py
           .venv-macos/bin/python verify_plugins.py
           .venv-macos/bin/python verify_drawer.py
+          .venv-macos/bin/python verify_imports.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: macOS-Universal2-candidate

@@ -119,6 +119,7 @@ from edl_parser import parse_edl, parse_export, MAX_EDL_BYTES
 from ui_widgets import ActionButton, apply_dark_inputs, ASSETS, draw_checkbox, VisibleScrollbar
 from ui_scroll import ScrollRegion
 from clip_duplicates import unique_lines, new_lines as filter_new_lines
+from session_import import merge_exports
 from window_geometry import choose_bounds, current_bounds, geometry_string, workareas
 
 # ── 核心修复：开启 Windows 硬件级高 DPI 感知，彻底解决字体模糊 ─────────────────
@@ -149,7 +150,7 @@ except ImportError:
 
 # ── 版本 ─────────────────────────────────────────────────────────────────────
 APP_NAME    = "PT Clip Viewer"
-APP_VERSION = "v3.9.19"
+APP_VERSION = "v3.9.20"
 
 # ── 核心字体修复（完美适配界面像素对齐，防止笔画粗细不均） ───────────────────────
 # 经测试，使用 "Microsoft YaHei UI" 替代 "Microsoft YaHei"，能完美解决 Windows 界面渲染时笔画变粗变形的问题
@@ -415,6 +416,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         self.tracks       = []
         self.plugins      = []
         self._export_loaded = False
+        self._source_paths = []
         self.view_idx     = None
         self.selected_set = set()
         self._edit_mode   = False
@@ -429,6 +431,11 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         except ValueError:
             startup_open = False
         self._open_file_on_start = tk.BooleanVar(value=startup_open)
+        try:
+            clear_on_open = self._cfg.getboolean("settings", "clear_editor_on_open", fallback=True)
+        except ValueError:
+            clear_on_open = True
+        self._clear_editor_on_open = tk.BooleanVar(value=clear_on_open)
         ask_val = self._cfg["settings"].get("smart_merge_ask", "true").lower() != "false"
         self._smart_merge_ask = tk.BooleanVar(value=ask_val)
 
@@ -457,11 +464,13 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         self.bind("<Configure>", self._remember_normal_bounds, add="+")
         self.protocol("WM_DELETE_WINDOW", self.destroy)
         self.bind(f"<{MODIFIER}-o>", lambda e: self.load_file())
+        self.bind(f"<{MODIFIER}-Shift-O>", lambda e: self.load_additive())
         if IS_MAC:
             self.createcommand("tk::mac::Quit", self.destroy)
             menu = tk.Menu(self)
             file_menu = tk.Menu(menu, tearoff=False)
             file_menu.add_command(label="打开…", accelerator="Command+O", command=self.load_file)
+            file_menu.add_command(label="叠加导入…", accelerator="Command+Shift+O", command=self.load_additive)
             file_menu.add_separator()
             file_menu.add_command(label="关闭窗口", accelerator="Command+W", command=self.destroy)
             menu.add_cascade(label="文件", menu=file_menu)
@@ -513,9 +522,12 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         inner.pack(fill="x", padx=14, pady=8)
 
         ActionButton(inner, text="📂  打开文件", command=self.load_file, bg=ACCENT2, fg="white", relief="flat", font=FONT_UI_BOLD, padx=14, pady=5, cursor="hand2").pack(side="left")
+        self.add_files_btn = ActionButton(inner, text="叠加导入", command=self.load_additive,
+                                         bg="#15803d", fg="white", relief="flat", font=FONT_UI_BOLD,
+                                         padx=12, pady=5, cursor="hand2")
+        self.add_files_btn.pack(side="left", padx=(8, 0))
 
         self.file_label = tk.Label(inner, text="未选择文件", bg=BG2, fg=TEXT2, font=FONT_UI_REG)
-        self.file_label.pack(side="left", padx=14)
 
         ActionButton(inner, text="ℹ  关于", command=lambda: show_about(self), bg=BG3, fg=TEXT2, relief="flat", font=FONT_UI_REG, padx=10, pady=5, cursor="hand2").pack(side="right")
 
@@ -523,10 +535,11 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
 
         self.edit_mode_btn = ActionButton(inner, text="编辑模式", command=self._toggle_edit_mode, bg=BG4, fg=TEXT2, relief="flat", font=FONT_UI_REG, padx=10, pady=5, cursor="hand2")
         self.edit_mode_btn.pack(side="right", padx=(0, 8))
+        self.file_label.pack(side="left", fill="x", expand=True, padx=14)
 
         tk.Frame(self, bg=BORDER, height=1).pack(fill="x")
 
-        hint = "⬇  将 .txt 文件拖拽到此处" if DND_AVAILABLE else "（安装 tkinterdnd2 可启用拖拽）"
+        hint = "⬇  将 .txt 文件拖到此处（多个文件将叠加导入）" if DND_AVAILABLE else "（安装 tkinterdnd2 可启用拖拽）"
         self.drop_zone = tk.Label(self, text=hint, bg="#131f33", fg=TEXT2, font=FONT_UI_REG, pady=8)
         self.drop_zone.pack(fill="x", padx=14, pady=(10, 0))
 
@@ -667,11 +680,8 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         files = self.tk.splitlist(event.data)      # 正确处理带空格的路径与多文件拖拽
         if not files:
             return
-        path = files[0]
-        if len(files) > 1:
-            self._set_status("ℹ  一次只能导入一个文件，已读取第一个")
         self.drop_zone.config(bg=BG3, fg=TEXT2)
-        self._load_path(path)
+        self._load_paths(files, append=len(files) > 1)
 
     def load_file(self):
         path = filedialog.askopenfilename(
@@ -682,32 +692,88 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
             self._load_path(path)
 
     def _load_path(self, path: str):
-        try:
-            tracks, plugins = parse_export(path)
-        except ValueError as error:
-            self._set_status(f"❌ {error}")
-            return
-        except OSError:
-            self._set_status("❌ 无法读取文件，请确认文件仍存在并且有读取权限")
-            return
-        if not tracks and not plugins:
-            self._set_status("❌ 未解析到任何轨道，请检查文件格式")
-            return
+        return self._load_paths([path], append=False)
 
+    def load_additive(self):
+        paths = filedialog.askopenfilenames(
+            title="叠加导入 Pro Tools 导出文件（可多选）",
+            filetypes=[("文本文件", "*.txt"), ("所有文件", "*.*")])
+        if paths:
+            self._load_paths(paths, append=True)
+
+    def _clear_editor_data(self):
+        for slot in self._slot_widgets:
+            data = slot["data"]
+            self._slot_restore(data, slot["listbox"], [])
+            data["undo"].clear()
+            data["redo"].clear()
+            self._slot_refresh_ur_buttons(data)
+            self._refresh_slot_action_btns(data)
+
+    def _load_paths(self, paths, append=False):
+        exports, accepted, errors, batch_seen = [], [], [], set()
+        for path in paths:
+            path = os.path.abspath(os.fspath(path))
+            key = os.path.normcase(path)
+            if key in batch_seen:
+                continue
+            batch_seen.add(key)
+            try:
+                tracks, plugins = parse_export(path)
+                if not tracks and not plugins:
+                    raise ValueError("未检测到有效轨道或插件列表，请检查导出选项")
+            except ValueError as error:
+                errors.append(f"{Path(path).name}：{error}")
+                continue
+            except OSError:
+                errors.append(f"{Path(path).name}：无法读取，请检查文件是否存在及读取权限")
+                continue
+            exports.append((tracks, plugins))
+            accepted.append(path)
+        if not exports:
+            if errors:
+                self._set_status(f"❌ {errors[0]}")
+            return False
+
+        old_names = {track["track_name"] for track in self.tracks}
+        selected_names = {track["track_name"] for i, track in enumerate(self.tracks) if i in self.selected_set}
+        viewed_name = self.tracks[self.view_idx]["track_name"] if self.view_idx is not None and self.view_idx < len(self.tracks) else None
+        if append or len(exports) > 1:
+            tracks, plugins, duplicates = merge_exports(self.tracks if append else [],
+                                                        self.plugins if append else [], exports)
+        else:
+            tracks, plugins = exports[0]
+            duplicates = 0
+        # Commit only after at least one complete export was read successfully.
+        if not append and self._clear_editor_on_open.get():
+            self._clear_editor_data()
         self.tracks       = tracks
         self.plugins      = plugins
         self._export_loaded = True
+        sources = {}
+        for source in (self._source_paths if append else []) + accepted:
+            sources.setdefault(os.path.normcase(source), source)
+        self._source_paths = list(sources.values())
         self.view_idx     = None
-        self.selected_set = set(range(len(tracks)))
+        self.selected_set = ({i for i, track in enumerate(tracks)
+                              if track["track_name"] in selected_names or track["track_name"] not in old_names}
+                             if append else set(range(len(tracks))))
 
         total = sum(len(t["clips"]) for t in tracks)
-        self.file_label.config(text=Path(path).name, fg=TEXT)
-        self._set_status(f"✅  {Path(path).name}  ·  {len(tracks)} 条轨道  ·  共 {total} 个片段")
+        first_name = Path(self._source_paths[0]).name
+        label = first_name if len(self._source_paths) == 1 else f"{first_name} 等 {len(self._source_paths)} 个文件"
+        self.file_label.config(text=label, fg=TEXT)
+        action = f"已叠加 {len(accepted)} 个文件" if append else f"已打开 {first_name}"
+        suffix = f" · 已排除 {duplicates} 条重复片段" if append else ""
+        if errors:
+            suffix += f" · 跳过 {len(errors)} 个无效文件"
+        self._set_status(f"✅  {action} · 共 {len(self._source_paths)} 个文件 · {len(tracks)} 条轨道 · {total} 个片段{suffix}")
         self.copy_all_btn.config(state="normal" if tracks else "disabled")
         self.copy_single_btn.config(state="disabled")
         self._build_track_list()
         if tracks:
-            self._select_view(0)
+            view = next((i for i, track in enumerate(tracks) if append and track["track_name"] == viewed_name), 0)
+            self._select_view(view)
         else:
             self.tree.delete(*self.tree.get_children())
             self.cur_track_lbl.config(text="仅检测到插件信息")
@@ -715,6 +781,9 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
             self._set_preview("")
             self._update_copy_sel_btn()
         self._update_sel_label()
+        if errors:
+            messagebox.showwarning("部分文件未导入", "有效文件已导入，以下文件已跳过：\n\n" + "\n".join(errors), parent=self)
+        return True
 
     # ── 轨道列表构建 ─────────────────────────────────────────────────────────
 
@@ -732,10 +801,11 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
 
             tk.Frame(outer, bg=color, width=4).pack(side="left", fill="y")
 
-            chk_var = tk.BooleanVar(value=True)
+            checked = i in self.selected_set
+            chk_var = tk.BooleanVar(value=checked)
             chk = tk.Canvas(outer, width=18, height=18, bg=BG2, highlightthickness=0, cursor="hand2")
             chk.pack(side="left", padx=(6, 2), pady=8)
-            self._draw_checkbox(chk, True, color)
+            self._draw_checkbox(chk, checked, color)
             chk.bind("<Button-1>", lambda e, idx=i, v=chk_var, c=chk, col=color: self._click_checkbox(idx, v, c, col))
 
             inner = tk.Frame(outer, bg=BG2)
@@ -1054,6 +1124,12 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
                        activeforeground=TEXT, font=FONT_UI_REG, cursor="hand2").pack(anchor="w", pady=(6, 0))
         tk.Label(body, text="下次启动时生效；也可随时点击打开或拖入文件。",
                  bg=BG2, fg=TEXT3, font=FONT_UI_SM).pack(anchor="w", pady=(4, 0))
+        clear_var = tk.BooleanVar(win, value=self._clear_editor_on_open.get())
+        tk.Checkbutton(body, text="打开新文件时清空编辑分组数据", variable=clear_var,
+                       bg=BG2, fg=TEXT2, selectcolor=BG4, activebackground=BG2,
+                       activeforeground=TEXT, font=FONT_UI_REG, cursor="hand2").pack(anchor="w", pady=(8, 0))
+        tk.Label(body, text="保留分组名称；叠加导入始终保留编辑数据。",
+                 bg=BG2, fg=TEXT3, font=FONT_UI_SM).pack(anchor="w", pady=(4, 0))
         tk.Frame(body, bg=BORDER, height=1).pack(fill="x", pady=(14, 12))
 
         def section(title, var, ask_text):
@@ -1095,6 +1171,8 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
 
         def _save_and_close():
             self._open_file_on_start.set(startup_var.get())
+            self._clear_editor_on_open.set(clear_var.get())
+            self._cfg["settings"]["clear_editor_on_open"] = str(clear_var.get())
             self._cfg["settings"]["open_file_on_start"] = str(startup_var.get())
             self._cfg["settings"]["smart_merge_ask"]   = str(self._smart_merge_ask.get())
             self._cfg["settings"]["reading_merge_ask"] = str(self._reading_merge_ask.get())

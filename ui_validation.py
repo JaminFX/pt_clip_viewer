@@ -49,6 +49,8 @@ def run_visual_checks(App, output):
         app.geometry(f"{width}x{height}+20+30")
         from verify_drawer import run_drawer_checks
         run_drawer_checks(app)
+        from verify_imports import run_import_checks
+        run_import_checks(app)
         from verify_plugins import run_plugin_checks
         run_plugin_checks(app)
         from verify_scrolling import run_scroll_checks
