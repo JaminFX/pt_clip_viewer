@@ -14,6 +14,26 @@ def descendants(widget):
         yield from descendants(child)
 
 
+def button_pointer_event(button, target, sequence):
+    """Generate a pointer event at a point shared by target and its canvas.
+
+    A fixed label-local (2, 2) may be clipped outside a narrow button. Supply
+    screen coordinates explicitly, including on Aqua's synthetic Leave events.
+    """
+    button.update_idletasks()
+    if not button.winfo_ismapped() or not target.winfo_ismapped():
+        raise RuntimeError(f"Pointer test target is not visible: {button.cget('text')}")
+    left = max(button.winfo_rootx(), target.winfo_rootx())
+    top = max(button.winfo_rooty(), target.winfo_rooty())
+    right = min(button.winfo_rootx() + button.winfo_width(), target.winfo_rootx() + target.winfo_width())
+    bottom = min(button.winfo_rooty() + button.winfo_height(), target.winfo_rooty() + target.winfo_height())
+    if left >= right or top >= bottom:
+        raise RuntimeError(f"Pointer test label is clipped: {button.cget('text')}")
+    rootx, rooty = (left + right) // 2, (top + bottom) // 2
+    target.event_generate(sequence, x=rootx-target.winfo_rootx(), y=rooty-target.winfo_rooty(),
+                          rootx=rootx, rooty=rooty)
+
+
 def capture(widget, path):
     widget.update()
     widget.attributes("-topmost", True)
@@ -98,16 +118,18 @@ def run_visual_checks(App, output):
             slot["redo_btn"].invoke()
             if not (not triggered):
                 raise RuntimeError("Disabled button invoked a command")
-            slot["redo_btn"]._text_label.event_generate("<ButtonPress-1>", x=2, y=2)
-            slot["redo_btn"]._text_label.event_generate("<ButtonRelease-1>", x=2, y=2)
+            button_pointer_event(slot["redo_btn"], slot["redo_btn"]._text_label, "<ButtonPress-1>")
+            button_pointer_event(slot["redo_btn"], slot["redo_btn"]._text_label, "<ButtonRelease-1>")
             if not (not triggered):
                 raise RuntimeError("Disabled label invoked a command")
             slot["redo_btn"].config(command=original)
-            app.copy_single_btn._text_label.event_generate("<ButtonPress-1>", x=2, y=2)
-            app.copy_single_btn.event_generate("<Leave>", x=4, y=4)
-            app.copy_single_btn._text_label.event_generate("<ButtonRelease-1>", x=2, y=2)
+            app.clipboard_clear()
+            app.clipboard_append("Pointer event probe")
+            button_pointer_event(app.copy_single_btn, app.copy_single_btn._text_label, "<ButtonPress-1>")
+            button_pointer_event(app.copy_single_btn, app.copy_single_btn, "<Leave>")
+            button_pointer_event(app.copy_single_btn, app.copy_single_btn._text_label, "<ButtonRelease-1>")
             if not ("00:00:03:00-00:00:04:12" in app.clipboard_get()):
-                raise RuntimeError('Release validation failed')
+                raise RuntimeError('Native label click did not copy the expected track range')
             if not (app.copy_single_btn._icon == "check"):
                 raise RuntimeError('Release validation failed')
             app.copy_single_btn.focus_set()
