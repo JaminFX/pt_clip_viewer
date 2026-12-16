@@ -318,9 +318,8 @@ def show_about(parent):
     inner = tk.Frame(body, bg=BG2)
     inner.pack(fill="both", expand=True, padx=30, pady=24)
 
-    from PIL import Image, ImageTk
-    with Image.open(ASSETS / "app-icon.png") as image:
-        win._about_icon = ImageTk.PhotoImage(image.convert("RGBA").resize((64, 64), Image.Resampling.LANCZOS), master=win)
+    # The bundled 256px PNG scales to 64px with native Tk on both Mac CPUs.
+    win._about_icon = tk.PhotoImage(master=win, file=str(ASSETS / "app-icon.png")).subsample(4, 4)
     tk.Label(inner, image=win._about_icon, bg=BG2).pack()
     tk.Label(inner, text=APP_NAME, bg=BG2, fg=TEXT, font=FONT_UI_LG).pack(pady=(4, 0))
     tk.Label(inner, text=APP_VERSION, bg=BG2, fg=ACCENT, font=FONT_CODE).pack(pady=(0, 18))
