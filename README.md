@@ -1,4 +1,4 @@
-# PT Clip Viewer 3.9.20
+# PT Clip Viewer 3.9.21
 
 Pro Tools 导出文本中的片段时间码查看、合并与复制工具。应用 LOGO 保持原始亮蓝版本。
 
@@ -9,6 +9,13 @@ Pro Tools 导出文本中的片段时间码查看、合并与复制工具。应�
 - 设置中可选择启动时是否弹出打开文件窗口（默认关闭）；主窗口关闭时记住位置与大小，首次启动或旧位置不可见时居中。
 - Mac 安装、在系统设置中允许打开及固定到 Dock / 启动列表：见 [Mac 使用说明](Mac使用说明.html)。
 - 审核结论与残余风险：见 [安全审核报告](安全审核/安全审核报告.html)。
+
+## 3.9.21 修复
+
+- 复制当前轨道、复制所选、合并多选和合并全部统一执行两项智能合并检查，分别保留提示与自动合并偏好。
+- 多轨道复制按轨道名称分组，轨道间相同时间码分别保留，不跨轨道合并。
+- 关于页使用软件 LOGO；安装包及便携版内置拖拽组件，用户无需安装 Python 或额外依赖。
+- Windows 构建前检查原生拖拽库，构建后启动封装程序验证拖拽加载。
 
 ## 新增功能
 
@@ -36,6 +43,7 @@ Mac：运行 `bash build_macos.command`。默认使用 `/Library/Frameworks/Pyth
 ## 检查
 
 ```text
+python verify_copy_merge.py
 python verify_release.py
 python verify_universal.py
 python verify_security.py

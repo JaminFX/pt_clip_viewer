@@ -38,6 +38,7 @@ jobs:
           PYTHON=/Library/Frameworks/Python.framework/Versions/3.14/bin/python3.14
           "$PYTHON" -m venv .venv-macos
           .venv-macos/bin/python -m pip install --require-hashes -r requirements-build.lock
+          .venv-macos/bin/python verify_copy_merge.py
           .venv-macos/bin/python verify_release.py
           .venv-macos/bin/python verify_universal.py
           .venv-macos/bin/python verify_security.py

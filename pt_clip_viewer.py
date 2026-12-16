@@ -150,7 +150,7 @@ except ImportError:
 
 # ── 版本 ─────────────────────────────────────────────────────────────────────
 APP_NAME    = "PT Clip Viewer"
-APP_VERSION = "v3.9.20"
+APP_VERSION = "v3.9.21"
 
 # ── 核心字体修复（完美适配界面像素对齐，防止笔画粗细不均） ───────────────────────
 # 经测试，使用 "Microsoft YaHei UI" 替代 "Microsoft YaHei"，能完美解决 Windows 界面渲染时笔画变粗变形的问题
@@ -318,7 +318,10 @@ def show_about(parent):
     inner = tk.Frame(body, bg=BG2)
     inner.pack(fill="both", expand=True, padx=30, pady=24)
 
-    tk.Label(inner, text="🎬", bg=BG2, font=("", 36)).pack()
+    from PIL import Image, ImageTk
+    with Image.open(ASSETS / "app-icon.png") as image:
+        win._about_icon = ImageTk.PhotoImage(image.convert("RGBA").resize((64, 64), Image.Resampling.LANCZOS), master=win)
+    tk.Label(inner, image=win._about_icon, bg=BG2).pack()
     tk.Label(inner, text=APP_NAME, bg=BG2, fg=TEXT, font=FONT_UI_LG).pack(pady=(4, 0))
     tk.Label(inner, text=APP_VERSION, bg=BG2, fg=ACCENT, font=FONT_CODE).pack(pady=(0, 18))
 
@@ -340,19 +343,45 @@ def show_about(parent):
     tk.Label(inner, text="专为音频后期工作流设计\n从 Pro Tools 导出文件中快速提取片段时间",
              bg=BG2, fg=TEXT3, font=FONT_UI_SM, justify="center").pack()
 
-    # ── 拖拽功能安装说明 ──────────────────────────────────────────────────────
-    tk.Frame(inner, bg=BORDER, height=1).pack(fill="x", pady=(18, 0))
+    tk.Frame(inner, bg=BORDER, height=1).pack(fill="x", pady=(18, 12))
+    tk.Label(inner, text="文件拖拽", bg=BG2, fg=AMBER,
+             font=FONT_UI_BOLD).pack(anchor="w")
+    tk.Label(inner, text="安装包与便携版已内置拖拽支持，无需额外安装。\n"
+                        "拖入一个文本文件：替换打开；拖入多个文件：叠加导入。",
+             bg=BG2, fg=TEXT2, font=FONT_UI_SM, justify="left",
+             wraplength=380).pack(anchor="w", pady=(6, 0))
 
-    dnd_hdr = tk.Frame(inner, bg="#112030")
+    help_host = tk.Frame(inner, bg=BG2)
+    help_host.pack(fill="x", pady=(10, 0))
+    help_panel = tk.Frame(help_host, bg=BG2)
+
+    def toggle_drag_help():
+        if help_panel.winfo_manager():
+            help_panel.pack_forget()
+            help_button.config(text="展开拖拽安装说明（需要时查看）")
+        else:
+            help_panel.pack(fill="x")
+            help_button.config(text="收起拖拽安装说明")
+
+    help_button = ActionButton(help_host, text="展开拖拽安装说明（需要时查看）",
+                               command=toggle_drag_help, bg=BG3, fg=TEXT2,
+                               relief="flat", font=FONT_UI_SM, padx=10, pady=6,
+                               cursor="hand2")
+    help_button.pack(fill="x")
+
+    # ── 拖拽功能安装说明 ──────────────────────────────────────────────────────
+    tk.Frame(help_panel, bg=BORDER, height=1).pack(fill="x", pady=(18, 0))
+
+    dnd_hdr = tk.Frame(help_panel, bg="#112030")
     dnd_hdr.pack(fill="x", pady=(0, 0))
     tk.Label(dnd_hdr, text="📦  拖拽功能安装说明", bg="#112030", fg=AMBER,
              font=FONT_UI_BOLD, anchor="w").pack(anchor="w", padx=12, pady=(10, 4))
 
-    dnd_body = tk.Frame(inner, bg="#0d1a28")
+    dnd_body = tk.Frame(help_panel, bg="#0d1a28")
     dnd_body.pack(fill="x")
 
     dnd_text = (
-        "首次打开软件若提示不支持拖拽，按以下步骤安装：\n\n"
+        "仅直接运行源码且缺少拖拽依赖时，可参考以下步骤：\n\n"
         "1.  按 Win + R，输入 cmd，回车打开命令提示符\n\n"
         "2.  粘贴以下命令并回车：\n"
     )
@@ -539,7 +568,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
 
         tk.Frame(self, bg=BORDER, height=1).pack(fill="x")
 
-        hint = "⬇  将 .txt 文件拖到此处（多个文件将叠加导入）" if DND_AVAILABLE else "（安装 tkinterdnd2 可启用拖拽）"
+        hint = "⬇  将 .txt 文件拖到此处（多个文件将叠加导入）" if DND_AVAILABLE else "拖拽组件不可用，请使用打开文件或重新安装完整软件包"
         self.drop_zone = tk.Label(self, text=hint, bg="#131f33", fg=TEXT2, font=FONT_UI_REG, pady=8)
         self.drop_zone.pack(fill="x", padx=14, pady=(10, 0))
 
@@ -1217,36 +1246,45 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
                       self.copy_plugins_btn, "复制插件信息", "#7c3aed")
         self._set_status(f"✅  已复制 {len(self.plugins)} 条插件名称")
 
+    def _tracks_to_text(self, indices, context):
+        """Merge within each track, preserving ownership across track headings."""
+        indices = list(indices)
+        groups = []
+        duplicates = 0
+        for idx in indices:
+            track = self.tracks[idx]
+            items = sorted((c["start"], c["end"]) for c in track["clips"])
+            lines, removed = unique_lines(f"{smpte_compact(s)}-{smpte_compact(e)}" for s, e in items)
+            duplicates += removed
+            lines = self._maybe_merge_lines(lines, self._bridge_ranges(idx))
+            lines, removed = unique_lines(lines)
+            duplicates += removed
+            if lines:
+                body = "\n".join(lines)
+                if len(indices) > 1:
+                    body = f"{track['track_name']}：\n{body}"
+                groups.append(body)
+        self._notify_duplicates(duplicates, context)
+        return "\n\n".join(groups)
+
     def _copy_single(self):
         if self.view_idx is None:
             return
-        clips = self.tracks[self.view_idx]["clips"]
-        lines = [f"{smpte_compact(c['start'])}-{smpte_compact(c['end'])}" for c in clips]
-        lines, duplicates = unique_lines(lines)
-        lines = self._maybe_merge_lines(lines, self._bridge_ranges(self.view_idx))
-        lines, merged_duplicates = unique_lines(lines)
-        self._notify_duplicates(duplicates + merged_duplicates, "复制当前轨道")
-        text  = "\n".join(lines)
+        text = self._tracks_to_text([self.view_idx], "复制当前轨道")
         self._set_preview(text)
         self._do_copy(text, self.copy_single_btn, "📋 复制当前轨道", "#087ea4")
 
     def _copy_selected(self):
         if not self.selected_set:
             return
-        all_clips = []
-        for idx in sorted(self.selected_set):
-            all_clips.extend(self.tracks[idx]["clips"])
-        text = self._clips_to_text(all_clips)
+        text = self._tracks_to_text(sorted(self.selected_set), "复制所选轨道")
         self._set_preview(text)
         n = len(self.selected_set)
         orig = f"📋 合并所选（{n}）" if n >= 2 else "📋 复制所选（1）"
         self._do_copy(text, self.copy_sel_btn, orig, ACCENT2)
 
     def _copy_all(self):
-        all_clips = []
-        for t in self.tracks:
-            all_clips.extend(t["clips"])
-        text = self._clips_to_text(all_clips, "复制全部轨道")
+        text = self._tracks_to_text(range(len(self.tracks)), "复制全部轨道")
         self._set_preview(text)
         self._do_copy(text, self.copy_all_btn, "📋 合并全部", "#0d9488")
 

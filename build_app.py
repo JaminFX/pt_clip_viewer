@@ -7,7 +7,7 @@ from pathlib import Path
 from macos_universal import architectures, audit_bundle, require_universal
 
 ROOT = Path(__file__).resolve().parent
-VERSION = "3.9.20"
+VERSION = "3.9.21"
 
 
 def run(*args):
@@ -27,8 +27,12 @@ def main():
                 raise SystemExit(f"macOS build tool is missing: {tool}")
     if sys.version_info < (3, 14, 10):
         raise SystemExit("Build with Python 3.14.10 or a newer security revision.")
+    # Load the actual native library before building; importing the Python
+    # wrapper alone does not prove drag and drop will work.
+    from tkinterdnd2 import TkinterDnD
     import tkinter
-    probe = tkinter.Tk()
+    # macOS's extra Intel Tcl 9 runtime is staged later in this script.
+    probe = tkinter.Tk() if mac else TkinterDnD.Tk()
     probe.withdraw()
     if sys.platform == "darwin" and probe.tk.call("tk", "windowingsystem") != "aqua":
         probe.destroy()
@@ -58,6 +62,11 @@ def main():
             run("/bin/bash", ROOT / "tools" / "prepare-tkdnd-macos.sh")
     run(*args)
     if not mac:
+        smoke = ROOT / "build" / "smoke-windows.txt"
+        smoke.unlink(missing_ok=True)
+        run(ROOT / "dist" / name / f"{name}.exe", "--smoke-test", smoke)
+        if not smoke.exists() or smoke.read_text(encoding="utf-8").strip() != "OK":
+            raise SystemExit("Bundled drag-and-drop smoke check did not complete.")
         print(f"Built: {ROOT / 'dist' / name}")
         return
     app = ROOT / "dist" / f"{name}.app"
